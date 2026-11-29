@@ -1,0 +1,13 @@
+{
+  "name": "@helmian/veritas",
+  "version": "1.0.0",
+  "description": "Non-Biased Provenance Research & Dual-Tier Semantic Grounding Engine (Scribe 1154 Spec)",
+  "main": "src/index.mjs",
+  "type": "module",
+  "license": "BSL-1.1",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/helmianlabs/veritas.git"
+  },
+  "keywords": ["provenance", "veritas", "scribe1154", "grounding", "mcp", "semantic-search"]
+}
