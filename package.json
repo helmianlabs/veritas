@@ -10,7 +10,7 @@
     "url": "https://github.com/helmianlabs/veritas.git"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test test/*.test.mjs ee/test/*.test.mjs",
     "start:mcp": "node src/mcp-server.mjs",
     "start:gateway": "node src/gateway/native-host.mjs",
     "bundle:extension": "node scripts/bundle-extension.mjs"

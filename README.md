@@ -1,9 +1,40 @@
 # Veritas Query Layer
 
 > Local SQLite-WASM knowledge base, deterministic knowledge graph, shared query engine, read-only MCP server, localhost-only plain API, and Chrome Native Messaging gateway.
-> Licensed under the [Business Source License 1.1](LICENSE) · Converts to **MPL-2.0** on **July 29, 2030**.
+> Licensed under the [Business Source License 1.1](LICENSE) · Free for internal production self-hosting · Converts to **MPL-2.0** on **November 30, 2030**.
 
 Zero AI calls anywhere in the pipeline. Parsing, hashing, indexing, graph constraints, and queries are deterministic code.
+
+---
+
+## 🏛️ Open Core & Enterprise Edition (`ee/`)
+
+Following the GitLab open-core model, Veritas core is fully functional, open, and free to self-host internally. Enterprise extensions are isolated in the [`ee/`](ee/) directory:
+
+| Capability | Veritas Community (BSL 1.1) | Enterprise Edition (EE) |
+|---|---|---|
+| **License & Self-Hosting** | ✅ **Free for internal production self-hosting** | 💼 Commercial enterprise license |
+| **Deterministic SQLite-WASM** | ✅ Included (`src/schema.mjs`) | ✅ Included |
+| **MCP Server (Front Door A)** | ✅ Included (`src/mcp-server.mjs`) | ✅ Included |
+| **Localhost API (Front Door B)** | ✅ Included (`src/local-api.mjs`) | ✅ Included |
+| **Chrome MV3 Native Gateway** | ✅ Included (`src/gateway/`) | ✅ Included |
+| **Centralized Fleet Sync** | ❌ Local desktop extension only | ✅ [`ee/src/enterprise-sync.mjs`](ee/src/enterprise-sync.mjs) |
+| **Merkle Audit Receipts** | ❌ Manual hash check | ✅ [`ee/src/proof-exporter.mjs`](ee/src/proof-exporter.mjs) |
+| **Commercial SaaS Hosting** | ❌ Restricted under BSL 1.1 | ✅ Authorized |
+| **Dedicated Support & SLA** | Community GitHub Issues | 99.99% SLA & 24/7 Response |
+
+---
+
+## 💳 Enterprise Pricing
+
+| Tier | Price | Model | Highlights |
+|---|---|---|---|
+| **Community Edition** | **$0 / Free** | Local / Self-Hosted | Full deterministic query engine, BSL 1.1 self-hosting grant, 14/14 test suite. |
+| **Business Starter** | **$199 / mo** | Cloud / Team | Centralized audit log, 5 seats, email support. |
+| **Business Pro** | **$499 / mo** | Cloud / Team | Up to 25 seats, automated team sync, Slack support. |
+| **Enterprise Edition** | **From $1,999 / mo** | Hybrid / On-Prem | Unlimited seats, custom data warehouse connectors, dedicated SLA. |
+
+For enterprise licensing, contact [support@helmian.cloud](mailto:support@helmian.cloud) or visit [https://helmian.cloud/pricing](https://helmian.cloud/pricing).
 
 ---
 
