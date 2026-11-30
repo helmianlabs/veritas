@@ -1,7 +1,7 @@
 {
   "name": "@helmian/veritas",
   "version": "1.0.0",
-  "description": "Non-Biased Provenance Research & Dual-Tier Semantic Grounding Engine (Scribe 1154 Spec)",
+  "description": "Veritas local SQLite-WASM knowledge graph, deterministic query engine, MCP server, localhost API, and Chrome native messaging gateway",
   "main": "src/index.mjs",
   "type": "module",
   "license": "BSL-1.1",
@@ -9,5 +9,15 @@
     "type": "git",
     "url": "https://github.com/helmianlabs/veritas.git"
   },
-  "keywords": ["provenance", "veritas", "scribe1154", "grounding", "mcp", "semantic-search"]
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start:mcp": "node src/mcp-server.mjs",
+    "start:gateway": "node src/gateway/native-host.mjs",
+    "bundle:extension": "node scripts/bundle-extension.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.27.1",
+    "sql.js": "^1.13.0"
+  },
+  "keywords": ["provenance", "veritas", "sqlite-wasm", "knowledge-graph", "mcp", "native-messaging"]
 }

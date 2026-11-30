@@ -1,0 +1,6 @@
+node_modules/
+extension/vendor/
+extension/lib/
+*.db
+*.sqlite
+*.log
