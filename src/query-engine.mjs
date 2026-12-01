@@ -268,8 +268,69 @@ export class VeritasQueryEngine {
     }
   }
 
-  async query(params = {}) {
-    return this.querySync(params);
+  async query(params = {}, context = {}) {
+    const res = this.querySync(params, context);
+    if (!res.ok || !Array.isArray(res.results)) return res;
+
+    const tenantAuthorized = context && context.tenantAuthorized === true;
+    for (const item of res.results) {
+      const chain = item?.evidence_chain;
+      if (!chain || params.node_type !== "claim") continue;
+      const evidenceItems = [];
+      for (const a of chain.nodes?.artifacts || []) {
+        const rawRow = queryOne(
+          this.db,
+          "SELECT raw_bytes, sha256, ingest_status FROM artifacts WHERE artifact_id = ?",
+          [a.artifact_id]
+        );
+        const hasRawBytes =
+          rawRow && rawRow.raw_bytes !== null && rawRow.raw_bytes !== undefined;
+        let sha256Verified = false;
+        if (
+          hasRawBytes &&
+          rawRow.ingest_status === "ok" &&
+          typeof rawRow.sha256 === "string" &&
+          /^[a-f0-9]{64}$/i.test(rawRow.sha256)
+        ) {
+          const bytes =
+            rawRow.raw_bytes instanceof Uint8Array
+              ? rawRow.raw_bytes
+              : new Uint8Array(rawRow.raw_bytes);
+          sha256Verified = (await computeSha256Hex(bytes)) === rawRow.sha256.toLowerCase();
+        }
+
+        const artifactEdges = (chain.edges || []).filter(
+          (e) =>
+            (e.from_type === "artifact" && e.from_id === a.artifact_id) ||
+            (e.to_type === "artifact" && e.to_id === a.artifact_id)
+        );
+        let stance = "neutral";
+        if (artifactEdges.some((e) => e.type === "contradicts")) {
+          stance = "contradicts";
+        } else if (
+          artifactEdges.some((e) => e.type === "supported_by" || e.type === "supports")
+        ) {
+          stance = "supports";
+        }
+
+        evidenceItems.push({
+          artifactId: a.artifact_id,
+          sourceId: a.source_id || a.canonical_url || a.artifact_id,
+          artifactAvailable: Boolean(hasRawBytes && rawRow.ingest_status === "ok"),
+          sha256Verified,
+          validProvenanceMetadata:
+            Boolean(a.canonical_url || a.local_path) && Boolean(a.retrieved_at),
+          freshnessOk: true,
+          stance,
+        });
+      }
+      chain.evidence_evaluation = evaluateClaimEvidence({
+        claimId: chain.evidence_evaluation?.claimId || item.claim_id || item.node?.claim_id,
+        tenantAuthorized,
+        evidenceItems,
+      });
+    }
+    return res;
   }
 
   async listNamedGaps(params = {}) {
@@ -290,7 +351,7 @@ export class VeritasQueryEngine {
     });
   }
 
-  querySync(params = {}) {
+  querySync(params = {}, context = {}) {
     if (!params || typeof params !== "object" || Array.isArray(params)) {
       return this._errorResponse(params, "INVALID_QUERY", "Query must be a JSON object");
     }
@@ -400,9 +461,10 @@ export class VeritasQueryEngine {
     }
 
     const topLevelGaps = new Map();
+    const tenantAuthorized = context && context.tenantAuthorized === true;
     const results = rows.map((row) => {
       const node = formatter(row);
-      const evidenceChain = this._buildEvidenceChain(nodeType, node[idField], node, depth);
+      const evidenceChain = this._buildEvidenceChain(nodeType, node[idField], node, depth, { tenantAuthorized });
       for (const gap of evidenceChain.named_gaps) {
         topLevelGaps.set(gap.claim_id, gap);
       }
@@ -713,7 +775,7 @@ export class VeritasQueryEngine {
     };
   }
 
-  _buildEvidenceChain(rootType, rootId, rootNode, depth) {
+  _buildEvidenceChain(rootType, rootId, rootNode, depth, { tenantAuthorized = false } = {}) {
     const visited = new Set([`${rootType}:${rootId}`]);
     const artifacts = new Map();
     const claims = new Map();
@@ -919,19 +981,43 @@ export class VeritasQueryEngine {
       rootType === "claim"
         ? evaluateClaimEvidence({
             claimId: rootId,
-            tenantAuthorized: true,
-            evidenceItems: sortedArtifacts.map((a) => ({
-              artifactId: a.artifact_id,
-              sourceId: a.source_id || a.canonical_url || a.artifact_id,
-              artifactAvailable: a.ingest_status === "ok",
-              sha256Verified:
-                a.ingest_status === "ok" &&
-                typeof a.sha256 === "string" &&
-                /^[a-f0-9]{64}$/i.test(a.sha256),
-              validProvenanceMetadata: Boolean(a.canonical_url || a.local_path) && Boolean(a.retrieved_at),
-              freshnessOk: true,
-              stance: "supports",
-            })),
+            tenantAuthorized,
+            evidenceItems: sortedArtifacts.map((a) => {
+              const rawRow = queryOne(
+                this.db,
+                "SELECT raw_bytes, sha256, ingest_status FROM artifacts WHERE artifact_id = ?",
+                [a.artifact_id]
+              );
+              const hasRawBytes =
+                rawRow &&
+                rawRow.raw_bytes !== null &&
+                rawRow.raw_bytes !== undefined;
+              const artifactEdges = sortedEdges.filter(
+                (e) =>
+                  (e.from_type === "artifact" && e.from_id === a.artifact_id) ||
+                  (e.to_type === "artifact" && e.to_id === a.artifact_id)
+              );
+              let stance = "neutral";
+              if (artifactEdges.some((e) => e.type === "contradicts")) {
+                stance = "contradicts";
+              } else if (
+                artifactEdges.some((e) => e.type === "supported_by" || e.type === "supports")
+              ) {
+                stance = "supports";
+              }
+
+              return {
+                artifactId: a.artifact_id,
+                sourceId: a.source_id || a.canonical_url || a.artifact_id,
+                artifactAvailable: Boolean(hasRawBytes && rawRow.ingest_status === "ok"),
+                // Sync path cannot await WebCrypto subtle.digest; fail closed until async query() verifies bytes
+                sha256Verified: false,
+                validProvenanceMetadata:
+                  Boolean(a.canonical_url || a.local_path) && Boolean(a.retrieved_at),
+                freshnessOk: true,
+                stance,
+              };
+            }),
           })
         : null;
 
