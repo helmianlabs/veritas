@@ -29,7 +29,7 @@ Following the GitLab open-core model, Veritas core is fully functional, open, an
 
 | Tier | Price | Model | Highlights |
 |---|---|---|---|
-| **Community Edition** | **$0 / Free** | Local / Self-Hosted | Full deterministic query engine, BSL 1.1 self-hosting grant, 14/14 test suite. |
+| **Community Edition** | **$0 / Free** | Local / Self-Hosted | Full deterministic query engine, Boolean/Bayesian evaluator, BSL 1.1 self-hosting grant, 17/17 test suite. |
 | **Business Starter** | **$199 / mo** | Cloud / Team | Centralized audit log, 5 seats, email support. |
 | **Business Pro** | **$499 / mo** | Cloud / Team | Up to 25 seats, automated team sync, Slack support. |
 | **Enterprise Edition** | **From $1,999 / mo** | Hybrid / On-Prem | Unlimited seats, custom data warehouse connectors, dedicated SLA. |
