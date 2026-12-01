@@ -6,24 +6,37 @@
  * or SHA-256 integrity failures.
  */
 
-export const EVALUATOR_VERSION = '1.0.0';
+export const EVALUATOR_VERSION = '1.1.0';
+
+function isValidLikelihood(v) {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1;
+}
+
+function itemStrength(item) {
+  if (item.stance !== 'supports' && item.stance !== 'contradicts') return 0;
+  if (isValidLikelihood(item.likelihoodSupport) && isValidLikelihood(item.likelihoodNull)) {
+    return Math.abs(Math.log(item.likelihoodSupport / item.likelihoodNull));
+  }
+  return 0.001;
+}
 
 /**
- * Mandatory Boolean pre-gates. Any failure blocks verification regardless of confidence.
+ * Mandatory Boolean pre-gates. Fail-closed: every gate must be strictly `=== true`.
+ * Truthy non-booleans (e.g. "true", 1, {}) are rejected.
  */
 export function evaluateBooleanGates({
-  tenantAuthorized = true,
+  tenantAuthorized = false,
   artifactAvailable = false,
   sha256Verified = false,
   validProvenanceMetadata = false,
-  freshnessOk = true,
+  freshnessOk = false,
 } = {}) {
   const gates = {
-    tenantAuthorized: Boolean(tenantAuthorized),
-    artifactAvailable: Boolean(artifactAvailable),
-    sha256Verified: Boolean(sha256Verified),
-    validProvenanceMetadata: Boolean(validProvenanceMetadata),
-    freshnessOk: Boolean(freshnessOk),
+    tenantAuthorized: tenantAuthorized === true,
+    artifactAvailable: artifactAvailable === true,
+    sha256Verified: sha256Verified === true,
+    validProvenanceMetadata: validProvenanceMetadata === true,
+    freshnessOk: freshnessOk === true,
   };
 
   const failedGates = Object.entries(gates)
@@ -39,18 +52,20 @@ export function evaluateBooleanGates({
 
 /**
  * Evaluates a set of evidence items for a claim:
- * - Enforces mandatory Boolean gates per item (failed/unverified items cannot contribute positive support).
- * - Deduplicates syndicated copies sharing the same `independenceGroup` so repeated reports do not inflate confidence.
- * - Uses deterministic log-odds Bayesian updating ONLY when calibrated likelihoods (`likelihoodSupport`, `likelihoodNull`) are supplied;
- *   otherwise abstains from numeric posterior and returns qualitative status + named gaps.
+ * - Fail-closed tenant authorization (`tenantAuthorized === true` required).
+ * - Strict Boolean gates per item (`=== true`).
+ * - Deduplicates syndicated copies sharing the same `independenceGroup`, selecting the strongest item
+ *   (and surfacing contradictions if a group contains conflicting stances).
+ * - Neutral/unknown stances never alter posterior odds.
+ * - Likelihoods must be finite numbers in (0, 1]; otherwise abstains from numeric posterior.
  */
 export function evaluateClaimEvidence({
   claimId,
-  tenantAuthorized = true,
+  tenantAuthorized = false,
   priorProbability = 0.5,
   evidenceItems = [],
 } = {}) {
-  if (!tenantAuthorized) {
+  if (tenantAuthorized !== true) {
     return {
       claimId,
       evaluatorVersion: EVALUATOR_VERSION,
@@ -61,19 +76,26 @@ export function evaluateClaimEvidence({
       namedGaps: ['Tenant authorization failed'],
       independentSupportGroups: 0,
       independentContradictGroups: 0,
+      independentNeutralGroups: 0,
     };
   }
 
   const namedGaps = [];
   const seenGroups = new Map(); // groupKey -> strongest verified item
+  const groupStances = new Map(); // groupKey -> Set<stance>
 
   for (const item of evidenceItems) {
+    if (!item || typeof item !== 'object') {
+      namedGaps.push('Malformed evidence item ignored');
+      continue;
+    }
+
     const gate = evaluateBooleanGates({
       tenantAuthorized: true,
       artifactAvailable: item.artifactAvailable,
       sha256Verified: item.sha256Verified,
       validProvenanceMetadata: item.validProvenanceMetadata,
-      freshnessOk: item.freshnessOk ?? true,
+      freshnessOk: item.freshnessOk === undefined ? true : item.freshnessOk,
     });
 
     if (!gate.passed) {
@@ -83,9 +105,27 @@ export function evaluateClaimEvidence({
       continue;
     }
 
+    const stance =
+      item.stance === 'supports' || item.stance === 'contradicts' || item.stance === 'neutral'
+        ? item.stance
+        : 'unknown';
+    const normalized = { ...item, stance };
     const groupKey = item.independenceGroup || item.sourceId || item.artifactId;
-    if (!seenGroups.has(groupKey)) {
-      seenGroups.set(groupKey, item);
+
+    if (!groupStances.has(groupKey)) groupStances.set(groupKey, new Set());
+    if (stance === 'supports' || stance === 'contradicts') {
+      groupStances.get(groupKey).add(stance);
+    }
+
+    const existing = seenGroups.get(groupKey);
+    if (!existing || itemStrength(normalized) > itemStrength(existing)) {
+      seenGroups.set(groupKey, normalized);
+    }
+  }
+
+  for (const [groupKey, stances] of groupStances.entries()) {
+    if (stances.has('supports') && stances.has('contradicts')) {
+      namedGaps.push(`Contradictory stances within independenceGroup ${groupKey}`);
     }
   }
 
@@ -101,31 +141,38 @@ export function evaluateClaimEvidence({
       namedGaps: namedGaps.length ? namedGaps : ['No verified supporting or contradicting artifacts'],
       independentSupportGroups: 0,
       independentContradictGroups: 0,
+      independentNeutralGroups: 0,
     };
   }
 
   const supports = independentItems.filter((i) => i.stance === 'supports');
   const contradicts = independentItems.filter((i) => i.stance === 'contradicts');
+  const neutrals = independentItems.filter((i) => i.stance === 'neutral' || i.stance === 'unknown');
+  const directional = [...supports, ...contradicts];
 
-  // Check if all independent items carry calibrated likelihoods
-  const hasCalibrated = independentItems.every(
-    (i) =>
-      typeof i.likelihoodSupport === 'number' &&
-      typeof i.likelihoodNull === 'number' &&
-      i.likelihoodSupport > 0 &&
-      i.likelihoodNull > 0,
-  );
+  const validPrior =
+    typeof priorProbability === 'number' &&
+    Number.isFinite(priorProbability) &&
+    priorProbability > 0 &&
+    priorProbability < 1;
+
+  const hasCalibrated =
+    directional.length > 0 &&
+    directional.every(
+      (i) => isValidLikelihood(i.likelihoodSupport) && isValidLikelihood(i.likelihoodNull),
+    );
 
   let posteriorProbability = null;
   let abstainedNumeric = true;
 
-  if (hasCalibrated && priorProbability > 0 && priorProbability < 1) {
+  if (hasCalibrated && validPrior) {
     let logOdds = Math.log(priorProbability / (1 - priorProbability));
-    for (const item of independentItems) {
+    for (const item of directional) {
       const lr = item.likelihoodSupport / item.likelihoodNull;
       logOdds += item.stance === 'contradicts' ? -Math.log(lr) : Math.log(lr);
     }
-    const odds = Math.exp(logOdds);
+    const clamped = Math.max(-50, Math.min(50, logOdds));
+    const odds = Math.exp(clamped);
     posteriorProbability = Number((odds / (1 + odds)).toFixed(6));
     abstainedNumeric = false;
   }
@@ -149,5 +196,6 @@ export function evaluateClaimEvidence({
     namedGaps,
     independentSupportGroups: supports.length,
     independentContradictGroups: contradicts.length,
+    independentNeutralGroups: neutrals.length,
   };
 }

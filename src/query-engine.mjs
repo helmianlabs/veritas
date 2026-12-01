@@ -12,6 +12,7 @@
  */
 
 import { computeSha256Hex } from "./hash.mjs";
+import { evaluateClaimEvidence } from "./evidence-evaluator.mjs";
 
 export const VALID_NODE_TYPES = Object.freeze(["artifact", "claim", "source", "cluster"]);
 export const MAX_DEPTH = 3;
@@ -914,6 +915,26 @@ export class VeritasQueryEngine {
         reason_code: "NO_SUPPORTING_ARTIFACT_WITH_SHA256"
       }));
 
+    const evidenceEvaluation =
+      rootType === "claim"
+        ? evaluateClaimEvidence({
+            claimId: rootId,
+            tenantAuthorized: true,
+            evidenceItems: sortedArtifacts.map((a) => ({
+              artifactId: a.artifact_id,
+              sourceId: a.source_id || a.canonical_url || a.artifact_id,
+              artifactAvailable: a.ingest_status === "ok",
+              sha256Verified:
+                a.ingest_status === "ok" &&
+                typeof a.sha256 === "string" &&
+                /^[a-f0-9]{64}$/i.test(a.sha256),
+              validProvenanceMetadata: Boolean(a.canonical_url || a.local_path) && Boolean(a.retrieved_at),
+              freshnessOk: true,
+              stance: "supports",
+            })),
+          })
+        : null;
+
     return {
       depth,
       nodes: {
@@ -924,7 +945,8 @@ export class VeritasQueryEngine {
       },
       edges: sortedEdges,
       verified_artifact_count: verifiedArtifactsCount,
-      named_gaps: namedGaps
+      named_gaps: namedGaps,
+      ...(evidenceEvaluation ? { evidence_evaluation: evidenceEvaluation } : {}),
     };
   }
 }
